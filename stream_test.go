@@ -789,3 +789,34 @@ func BenchmarkSlice(b *testing.B) {
 	}
 
 }
+
+// TestGetSnippetAroundCurrent GetSnippet returns the tokens before the current one in order, and only the tokens that exist after it (part of #47).
+func TestGetSnippetAroundCurrent(t *testing.T) {
+	values := func(tokens []Token) []string {
+		var v []string
+		for _, tok := range tokens {
+			v = append(v, tok.ValueString())
+		}
+		return v
+	}
+
+	stream := New().ParseString("a b c d e")
+	defer stream.Close()
+	stream.GoNext()
+	stream.GoNext()
+	require.Equal(t, "c", stream.CurrentToken().ValueString())
+
+	require.Equal(t, []string{"a", "b", "c", "d", "e"}, values(stream.GetSnippet(2, 2)))
+	require.Equal(t, []string{"b", "c", "d"}, values(stream.GetSnippet(1, 1)))
+	require.Equal(t, []string{"a", "b", "c"}, values(stream.GetSnippet(5, 0)))
+	require.Equal(t, []string{"c", "d", "e"}, values(stream.GetSnippet(0, 10)))
+	require.Equal(t, []string{"b", "c", "d", "e"}, values(stream.GetSnippet(1, 10)))
+	require.Equal(t, "abcde", stream.GetSnippetAsString(5, 5, 0))
+
+	inf := New().ParseStream(bytes.NewBufferString("a b c d e"), 4096)
+	defer inf.Close()
+	inf.GoNext()
+	inf.GoNext()
+	inf.GoNext()
+	require.Equal(t, []string{"b", "c", "d", "e"}, values(inf.GetSnippet(2, 1)))
+}

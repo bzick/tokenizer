@@ -341,22 +341,8 @@ func (s *Stream) GetSnippet(before, after int) []Token {
 	} else {
 		ptr = s.current
 	}
-	for p := ptr; p != nil; p, before = ptr.prev, before-1 {
-		segment[before] = Token{
-			id:     ptr.id,
-			key:    ptr.key,
-			value:  ptr.value,
-			line:   ptr.line,
-			offset: ptr.offset,
-			indent: ptr.indent,
-			string: ptr.string,
-		}
-		if before <= 0 {
-			break
-		}
-	}
-	for p, i := ptr.next, 1; p != nil; p, i = p.next, i+1 {
-		segment[before+i] = Token{
+	for p, i := ptr, before; p != nil && i >= 0; p, i = p.prev, i-1 {
+		segment[i] = Token{
 			id:     p.id,
 			key:    p.key,
 			value:  p.value,
@@ -365,11 +351,22 @@ func (s *Stream) GetSnippet(before, after int) []Token {
 			indent: p.indent,
 			string: p.string,
 		}
-		if i >= after {
-			break
+	}
+	n := 0
+	for p := ptr.next; p != nil && n < after; p = p.next {
+		n++
+		segment[before+n] = Token{
+			id:     p.id,
+			key:    p.key,
+			value:  p.value,
+			line:   p.line,
+			offset: p.offset,
+			indent: p.indent,
+			string: p.string,
 		}
 	}
-	return segment
+	// there may be fewer tokens after the current one than `after`
+	return segment[:before+1+n]
 }
 
 // GetSnippetAsString returns tokens before and after current token as string.
