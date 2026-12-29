@@ -313,50 +313,34 @@ func (s *Stream) GoNextIfNextIs(key TokenKey, otherKeys ...TokenKey) bool {
 	return false
 }
 
-// GetSnippet returns slice of tokens.
-// Slice generated from current token position and include tokens before and after current token.
+// GetSnippet returns a slice of already parsed, retained tokens around the current token.
+// If the pointer is out of bounds, the nearest valid token is used; an empty stream yields an empty slice.
 func (s *Stream) GetSnippet(before, after int) []Token {
-	var segment []Token
-	if s.current == undefToken {
-		if s.prev != nil && before > s.prev.id-s.head.id {
-			before = s.prev.id - s.head.id
-		} else {
-			before = 0
-		}
-	} else if before > s.current.id-s.head.id {
-		before = s.current.id - s.head.id
-	}
-	if after > s.len-before-1 {
-		after = s.len - before - 1
-	}
-	segment = make([]Token, before+after+1)
-	if len(segment) == 0 {
-		return segment
-	}
-	var ptr *Token
+	ptr := s.current
 	if s.next != nil {
 		ptr = s.next
 	} else if s.prev != nil {
 		ptr = s.prev
-	} else {
-		ptr = s.current
 	}
-	for p := ptr; p != nil; p, before = ptr.prev, before-1 {
-		segment[before] = Token{
-			id:     ptr.id,
-			key:    ptr.key,
-			value:  ptr.value,
-			line:   ptr.line,
-			offset: ptr.offset,
-			indent: ptr.indent,
-			string: ptr.string,
-		}
-		if before <= 0 {
-			break
-		}
+	if ptr == nil || ptr == undefToken {
+		return []Token{}
 	}
-	for p, i := ptr.next, 1; p != nil; p, i = p.next, i+1 {
-		segment[before+i] = Token{
+
+	// Walk only the available history and lookahead so the slice contains no undefined padding.
+	start, end := ptr, ptr
+	n := 1
+	for i := 0; i < before && start.prev != nil; i++ {
+		start = start.prev
+		n++
+	}
+	for i := 0; i < after && end.next != nil; i++ {
+		end = end.next
+		n++
+	}
+
+	segment := make([]Token, n)
+	for i, p := 0, start; i < n; i, p = i+1, p.next {
+		segment[i] = Token{
 			id:     p.id,
 			key:    p.key,
 			value:  p.value,
@@ -364,9 +348,6 @@ func (s *Stream) GetSnippet(before, after int) []Token {
 			offset: p.offset,
 			indent: p.indent,
 			string: p.string,
-		}
-		if i >= after {
-			break
 		}
 	}
 	return segment

@@ -789,3 +789,64 @@ func BenchmarkSlice(b *testing.B) {
 	}
 
 }
+
+func TestGetSnippetAroundCurrentToken(t *testing.T) {
+	tests := []struct {
+		name          string
+		current       int
+		before, after int
+		want          []string
+	}{
+		{"middle", 2, 2, 1, []string{"zero", "one", "two", "three"}},
+		{"before only", 2, 2, 0, []string{"zero", "one", "two"}},
+		{"current only", 2, 0, 0, []string{"two"}},
+		{"clip beginning", 1, 8, 1, []string{"zero", "one", "two"}},
+		{"clip end", 3, 1, 8, []string{"two", "three", "four"}},
+		{"last", 4, 1, 2, []string{"three", "four"}},
+		{"negative counts", 2, -1, -1, []string{"two"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stream := New().ParseString("zero one two three four")
+			defer stream.Close()
+			stream.GoTo(tt.current)
+			cursor := stream.CurrentToken()
+			actual := stream.GetSnippet(tt.before, tt.after)
+			values := make([]string, len(actual))
+			for i, token := range actual {
+				values[i] = token.ValueString()
+				require.Nil(t, token.prev, "snippet tokens must not retain internal links")
+				require.Nil(t, token.next, "snippet tokens must not retain internal links")
+				require.True(t, token.IsValid())
+				if i > 0 {
+					require.Equal(t, actual[i-1].id+1, token.id)
+					require.Greater(t, token.offset, actual[i-1].offset)
+				}
+			}
+			require.Equal(t, tt.want, values)
+			require.Same(t, cursor, stream.CurrentToken(), "reading a snippet must not move the iterator")
+		})
+	}
+}
+
+func TestGetSnippetBoundariesAndHistory(t *testing.T) {
+	tokenizer := New()
+	stream := tokenizer.ParseString("zero one two three four five")
+	defer stream.Close()
+	stream.GoPrev()
+	require.False(t, stream.IsValid())
+	require.Equal(t, "zeroone", stream.GetSnippetAsString(10, 1, 0))
+	require.False(t, stream.IsValid())
+	stream.GoTo(5).GoNext()
+	require.False(t, stream.IsValid())
+	require.Equal(t, "threefourfive", stream.GetSnippetAsString(2, 10, 0))
+	require.False(t, stream.IsValid())
+
+	stream.GoTo(0).SetHistorySize(2).GoTo(4)
+	require.Equal(t, "twothreefourfive", stream.GetSnippetAsString(10, 10, 0))
+	require.Equal(t, 4, stream.CurrentToken().ID())
+
+	empty := tokenizer.ParseString("")
+	defer empty.Close()
+	require.Equal(t, []Token{}, empty.GetSnippet(5, 5))
+}
